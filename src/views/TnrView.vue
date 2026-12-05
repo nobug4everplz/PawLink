@@ -5,6 +5,8 @@ import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { getTnrTasks } from '../lib/api'
 import TnrSteps from '../components/TnrSteps.vue'
+import EmptyState from '../components/EmptyState.vue'
+import ListSkeleton from '../components/ListSkeleton.vue'
 
 const router = useRouter()
 const tasks = ref([]), loading = ref(true), unavailable = ref(false)
@@ -28,11 +30,10 @@ const open = computed(() => tasks.value.filter((t) => t.status === 'open').lengt
 
 <template>
   <van-nav-bar title="TNR 接力" left-arrow @click-left="router.push({ name: 'me' })" />
-  <van-empty v-if="unavailable" description="資料庫還沒有套用 TNR 接力功能" />
-  <van-empty v-else-if="!loading && !cases.length" description="目前沒有進行中的 TNR 接力">
-    <p class="how">到動物身分檔按「發起接力」，就能把誘捕、送醫、術後照顧、放回分給不同的人。</p>
-  </van-empty>
-  <template v-else-if="!loading">
+  <EmptyState v-if="unavailable" icon="🛠️" tone="amber" description="資料庫還沒有套用 TNR 接力功能" />
+  <ListSkeleton v-else-if="loading" :rows="3" />
+  <EmptyState v-else-if="!cases.length" icon="🤝" title="目前沒有進行中的接力" description="到動物身分檔按「發起接力」，就能把誘捕、送醫、術後照顧、放回分給不同的人。" />
+  <div v-else class="pl-stagger">
     <p class="tip">進行中 {{ cases.length }} 件，還有 {{ open }} 個任務等人認領。四步要依序完成，每完成一步，動物的結紮進度會自動更新。</p>
     <div v-for="c in cases" :key="c[0].case_id" class="case">
       <div class="head" @click="router.push({ name: 'animal', params: { id: c[0].animal_id } })">
@@ -40,7 +41,7 @@ const open = computed(() => tasks.value.filter((t) => t.status === 'open').lengt
       </div>
       <TnrSteps :tasks="c" @changed="load" />
     </div>
-  </template>
+  </div>
 </template>
 
 <style scoped>

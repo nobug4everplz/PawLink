@@ -4,6 +4,8 @@ import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { listPosts, createPost } from '../lib/api'
+import EmptyState from '../components/EmptyState.vue'
+import ListSkeleton from '../components/ListSkeleton.vue'
 
 const router = useRouter()
 const posts = ref([]), loading = ref(true)
@@ -28,8 +30,11 @@ const filled = (v) => v.trim().length > 0
 
 <template>
   <van-nav-bar title="交流空間" right-text="＋ 發文" @click-right="show = true" />
-  <van-empty v-if="!loading && !posts.length" description="還沒有貼文，來發第一篇吧" />
-  <van-cell-group v-else inset style="margin-top:12px">
+  <ListSkeleton v-if="loading && !posts.length" :rows="5" />
+  <EmptyState v-else-if="!posts.length" icon="💬" title="還沒有貼文" description="分享你照顧的毛孩近況，或問問大家的經驗。">
+    <van-button round type="primary" size="small" icon="edit" @click="show = true">發第一篇</van-button>
+  </EmptyState>
+  <van-cell-group v-else inset class="pl-stagger" style="margin-top:12px">
     <van-cell v-for="p in posts" :key="p.id" is-link @click="router.push({ name: 'post', params: { id: p.id } })">
       <template #title>
         <b>{{ p.title }}</b>

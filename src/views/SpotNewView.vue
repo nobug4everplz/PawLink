@@ -5,6 +5,7 @@ import { showToast, showConfirmDialog } from 'vant'
 import { auth } from '../lib/auth'
 import { findNearbySpots, createSpot, joinSpot, checkAlert } from '../lib/api'
 import ConservationAlert from '../components/ConservationAlert.vue'
+import { ok } from '../lib/feedback'
 
 const route = useRoute(), router = useRouter()
 const lat = ref(parseFloat(route.query.lat)), lng = ref(parseFloat(route.query.lng))
@@ -19,7 +20,7 @@ onMounted(async () => {
 })
 
 async function join(s) {
-  try { await joinSpot(s.id, auth.user.id); showToast('已加入照顧者'); router.replace({ name: 'map', query: { spot: s.id } }) }
+  try { await joinSpot(s.id, auth.user.id); ok('已加入照顧者'); router.replace({ name: 'map', query: { spot: s.id } }) }
   catch (e) { showToast(e.message) }
 }
 async function submit() {
@@ -44,6 +45,7 @@ async function doSubmit() {
   }
   try {
     const id = await createSpot(name.value, lat.value, lng.value, description.value)
+    ok('已建立餵食點')
     router.replace({ name: 'map', query: { spot: id } })
   } catch (e) { showToast(e.message) }
 }

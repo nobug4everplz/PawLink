@@ -4,6 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { showToast, showConfirmDialog } from 'vant'
 import { auth, isAdmin } from '../lib/auth'
 import { getPost, listComments, createComment, deletePost, deleteComment, flagContent } from '../lib/api'
+import EmptyState from '../components/EmptyState.vue'
+import ListSkeleton from '../components/ListSkeleton.vue'
+import { ok } from '../lib/feedback'
 
 const route = useRoute(), router = useRouter()
 const post = ref(null), comments = ref([]), missing = ref(false)
@@ -38,14 +41,15 @@ async function removeComment(c) {
 }
 function openFlag(target) { flagTarget.value = target; reason.value = REASONS[0]; showFlag.value = true }
 async function sendFlag() {
-  try { await flagContent(flagTarget.value, reason.value); showFlag.value = false; showToast('已送出檢舉，管理員會處理') }
+  try { await flagContent(flagTarget.value, reason.value); showFlag.value = false; ok('已送出檢舉，管理員會處理') }
   catch (e) { showFlag.value = false; showToast(e.message) }
 }
 </script>
 
 <template>
   <van-nav-bar title="貼文" left-arrow @click-left="router.push({ name: 'community' })" />
-  <van-empty v-if="missing" description="找不到這篇貼文，可能已被刪除或隱藏" />
+  <EmptyState v-if="missing" icon="🔍" tone="amber" title="找不到這篇貼文" description="可能已被刪除或隱藏。" />
+  <ListSkeleton v-else-if="!post" :rows="3" />
   <div v-else-if="post" class="wrap">
     <van-notice-bar v-if="post.status === 'hidden'" wrapable :scrollable="false" color="#8a5a00" background="#fff7d6">
       這篇貼文因為被檢舉而暫時隱藏，只有你和管理員看得到。

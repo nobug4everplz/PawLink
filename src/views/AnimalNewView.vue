@@ -5,6 +5,7 @@ import { showToast, showConfirmDialog } from 'vant'
 import { createAnimal, uploadAnimalPhoto, checkSpotAlert } from '../lib/api'
 import ConservationAlert from '../components/ConservationAlert.vue'
 import { compressImage } from '../lib/image'
+import { ok } from '../lib/feedback'
 
 const route = useRoute(), router = useRouter()
 const f = ref({ name: '', species: 'cat', sex: 'unknown', coat: '', features: '', ear_tipped: false, tnr_stage: 1 })
@@ -27,6 +28,7 @@ async function submit() {
       try { await uploadAnimalPhoto(a.id, await compressImage(it.file)) }
       catch (e) { showToast('照片上傳失敗：' + (e.message || e)) }
     }
+    ok(`已幫「${f.value.name}」建檔`)
     router.replace({ name: 'animal', params: { id: a.id } })
   } catch (e) { showToast(e.message) } finally { busy.value = false }
 }

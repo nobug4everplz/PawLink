@@ -13,6 +13,7 @@ Locale.use('zh-TW', zhTW) // Vant 預設是簡體中文
 
 import { initOfflineQueue } from './lib/offlineQueue'
 import { initUpdates, isChunkError } from './lib/update'
+import { initFeedback } from './lib/feedback'
 
 const app = createApp(App)
 // 避免任何錯誤造成整頁白畫面：顯示訊息並留在原頁
@@ -25,5 +26,6 @@ window.addEventListener('unhandledrejection', (e) => {
 app.use(router).mount('#app')
 initOfflineQueue()
 initUpdates()
+initFeedback()
 // Android／桌面 Chrome 的安裝事件可能在安裝教學頁載入前就觸發，先留著
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.__pwaPrompt = e })

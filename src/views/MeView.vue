@@ -6,6 +6,7 @@ import { showConfirmDialog, showToast } from 'vant'
 import { auth, signOut, isAdmin } from '../lib/auth'
 import { net } from '../lib/offlineQueue'
 import { badges, refreshBadges } from '../lib/badges'
+import { ok } from '../lib/feedback'
 
 const router = useRouter()
 const name = computed(() => auth.profile?.display_name || '已登入')
@@ -22,7 +23,7 @@ async function logout() {
       confirmButtonText: '登出',
     })
   } catch { return }
-  try { await signOut(); showToast('已登出') } catch (e) { showToast(e.message) }
+  try { await signOut(); ok('已登出') } catch (e) { showToast(e.message) }
 }
 </script>
 
