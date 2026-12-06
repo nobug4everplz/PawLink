@@ -22,6 +22,10 @@
   --pl-shadow: 0 1px 2px rgba(31, 42, 36, .05), 0 4px 14px rgba(31, 42, 36, .06);
   --pl-shadow-float: 0 2px 6px rgba(31, 42, 36, .12), 0 8px 24px rgba(31, 42, 36, .12);
   --pl-tabbar-h: 0px;
+  /* 動態：ease-out 給一般轉場，spring 給「跳出來」的回饋（略微超過再回彈） */
+  --pl-ease: cubic-bezier(.2, .8, .2, 1);
+  --pl-spring: cubic-bezier(.34, 1.56, .64, 1);
+  --pl-press: .96;
 }
 
 /* 兩層 :root 讓這裡的設定蓋過 Vant 的預設值 */
@@ -147,3 +151,74 @@ body .van-empty__description { padding: 0 32px; text-align: center; line-height:
 @media (prefers-reduced-motion: reduce) { .paw-pin.hungry .drop { animation: none; } }
 .marker-cluster { background: rgba(31, 132, 89, .22) !important; }
 .marker-cluster div { background: var(--pl-green) !important; color: #fff; font-weight: 700; font-family: inherit; }
+
+/* =============================================================
+   互動回饋與動態（2026-12 加入）
+   原則：按下 100ms 內就有反應（縮小＋漣漪＋Android／iPhone 輕震）、放開時回彈；
+   轉場 150～300ms；系統開「減少動態效果」時只保留淡入淡出
+   ============================================================= */
+
+/* ---------- 按壓：按鈕縮一點，放開回彈 ---------- */
+body .van-button { overflow: hidden; transition: transform .22s var(--pl-spring), box-shadow .2s, background-color .2s, opacity .2s; will-change: transform; }
+body .van-button:active:not(.van-button--disabled):not(.van-button--loading) { transform: scale(var(--pl-press)); transition-duration: .08s; transition-timing-function: ease-out; }
+body .van-button--primary:active:not(.van-button--disabled), body .van-button--success:active:not(.van-button--disabled) { box-shadow: 0 1px 3px rgba(31, 132, 89, .3); }
+body .van-button--disabled { box-shadow: none; }
+body .van-button--block:active:not(.van-button--disabled):not(.van-button--loading) { transform: scale(.98); }
+/* 自己寫的按鈕（分頁列、地圖上的篩選與定位、餵食種類…）一樣有按壓感 */
+body button:not(.van-button):not(:disabled), .pl-press { transition: transform .22s var(--pl-spring), background-color .18s, border-color .18s, color .18s, box-shadow .18s; }
+body button:not(.van-button):not(:disabled):active, .pl-press:active { transform: scale(.94); transition-duration: .08s; transition-timing-function: ease-out; }
+/* 可以點的清單列：按下時底色變深一點 */
+body .van-cell--clickable { transition: background-color .15s; }
+body .van-cell--clickable:active { background-color: #efede5; }
+/* 漣漪（lib/feedback.js 從手指位置加上） */
+.pl-ripple { position: relative; overflow: hidden; }
+.pl-ripple-dot { position: absolute; border-radius: 50%; background: currentColor; opacity: .18; transform: scale(0); pointer-events: none; animation: pl-ripple .55s var(--pl-ease) forwards; }
+body .van-button--primary .pl-ripple-dot, body .van-button--success .pl-ripple-dot, body .van-button--danger .pl-ripple-dot, body .van-button--warning .pl-ripple-dot { background: #fff; opacity: .32; }
+@keyframes pl-ripple { to { transform: scale(1); opacity: 0; } }
+
+/* 鍵盤操作時看得到焦點在哪 */
+:focus-visible { outline: 3px solid rgba(31, 132, 89, .45); outline-offset: 2px; border-radius: 10px; }
+:focus:not(:focus-visible) { outline: none; }
+
+/* ---------- 換頁：前進從右邊滑入，返回從左邊，分頁之間淡入 ---------- */
+.pl-page { min-height: 100%; }
+.pl-fwd-enter-active, .pl-back-enter-active { transition: opacity .26s var(--pl-ease), transform .3s var(--pl-ease); }
+.pl-fade-enter-active { transition: opacity .22s ease-out, transform .26s var(--pl-ease); }
+.pl-fwd-leave-active, .pl-back-leave-active, .pl-fade-leave-active { transition: opacity .12s ease-in; }
+.pl-fwd-enter-from { opacity: 0; transform: translateX(28px); }
+.pl-back-enter-from { opacity: 0; transform: translateX(-28px); }
+.pl-fade-enter-from { opacity: 0; transform: translateY(6px); }
+.pl-fwd-leave-to, .pl-back-leave-to, .pl-fade-leave-to { opacity: 0; }
+
+/* 頁面程式載入中：最上方的細進度條 */
+.pl-topbar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 4000; pointer-events: none; transform-origin: left; background: linear-gradient(90deg, var(--pl-green), #49b37f); box-shadow: 0 0 8px rgba(31, 132, 89, .5); animation: pl-topbar 1.6s var(--pl-ease) forwards; }
+@keyframes pl-topbar { 0% { transform: scaleX(0); } 40% { transform: scaleX(.55); } 100% { transform: scaleX(.88); } }
+
+/* ---------- 清單：一張張往上浮進來 ---------- */
+@keyframes pl-rise { from { opacity: 0; transform: translateY(10px); } }
+.pl-stagger > * { animation: pl-rise .36s var(--pl-ease) both; }
+.pl-stagger > :nth-child(2) { animation-delay: .04s; }
+.pl-stagger > :nth-child(3) { animation-delay: .08s; }
+.pl-stagger > :nth-child(4) { animation-delay: .12s; }
+.pl-stagger > :nth-child(5) { animation-delay: .16s; }
+.pl-stagger > :nth-child(6) { animation-delay: .2s; }
+.pl-stagger > :nth-child(n+7) { animation-delay: .24s; }
+
+/* 數值改變時跳一下（加在 :key 跟著值變的元素上） */
+.pl-pop { animation: pl-pop .45s var(--pl-spring); }
+@keyframes pl-pop { 0% { transform: scale(.7); opacity: .3; } 100% { transform: scale(1); opacity: 1; } }
+
+/* 骨架的光澤 */
+.pl-shimmer { display: block; background: linear-gradient(90deg, #ecebe4 0%, #f6f5f0 40%, #ecebe4 80%); background-size: 260% 100%; animation: pl-shimmer 1.3s linear infinite; }
+@keyframes pl-shimmer { from { background-position: 100% 0; } to { background-position: -160% 0; } }
+
+/* 成功提示（打勾圖示）的樣子 */
+body .van-toast--icon { min-width: 120px; max-width: 78vw; padding: 18px 18px 14px; }
+body .van-toast__icon { font-size: 38px; color: #7fe0ae; animation: pl-pop .45s var(--pl-spring); }
+
+/* ---------- 減少動態效果：關掉位移與循環動畫，只保留瞬間的狀態變化 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .pl-shimmer { animation: none; }
+  .pl-ripple-dot { display: none; }
+}

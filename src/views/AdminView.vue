@@ -9,6 +9,7 @@ import {
   adminListUsers, setUserRole, adminListSpots, adminSetSpotOwner, setSpotStatus,
   adminListZones, setZoneStatus, deleteZone, adminListFlags, moderateContent, adminRunSentinel,
 } from '../lib/api'
+import { ok } from '../lib/feedback'
 
 const route = useRoute(), router = useRouter()
 const tab = ref(route.query.tab || 'users')
@@ -19,7 +20,7 @@ const loading = ref(false)
 
 async function run(fn, okMsg) {
   loading.value = true
-  try { await fn(); if (okMsg) showToast(okMsg) } catch (e) { showToast(e.message || String(e)) } finally { loading.value = false }
+  try { await fn(); if (okMsg) ok(okMsg) } catch (e) { showToast(e.message || String(e)) } finally { loading.value = false }
 }
 const loadUsers = () => run(async () => { users.value = await adminListUsers(userQ.value) })
 const loadZones = () => run(async () => { zones.value = await adminListZones() })

@@ -8,6 +8,9 @@ import {
   getShifts, getShiftSpots, createShift, cancelShift, requestShiftCover, claimShift, completeShift,
   SHIFT_SLOT, SHIFT_STATUS,
 } from '../lib/api'
+import EmptyState from '../components/EmptyState.vue'
+import ListSkeleton from '../components/ListSkeleton.vue'
+import { ok } from '../lib/feedback'
 
 const router = useRouter()
 const list = ref([]), spots = ref([]), loading = ref(true), busy = ref(false), unavailable = ref(false)
@@ -44,7 +47,7 @@ const who = (x) => x.cover_user_id ? `${x.cover_name || '照顧者'}（代 ${x.u
 
 async function act(fn, okMsg) {
   busy.value = true
-  try { await fn(); showAct.value = false; showToast(okMsg) } catch (e) { showToast(e.message) } finally { busy.value = false; await load() }
+  try { await fn(); showAct.value = false; ok(okMsg) } catch (e) { showToast(e.message) } finally { busy.value = false; await load() }
 }
 const claim = (x) => act(() => claimShift(x.id), '已接下這一班，謝謝你')
 function open(x) { cur.value = x; showAct.value = true }
@@ -80,7 +83,7 @@ async function submit() {
   try {
     await createShift(f.spot, f.date, f.slot, f.note.trim())
     showNew.value = false
-    showToast('已登記')
+    ok('已登記')
     await load()
   } catch (e) { showToast(e.message) } finally { busy.value = false }
 }
@@ -88,11 +91,12 @@ async function submit() {
 
 <template>
   <van-nav-bar title="輪值表" left-arrow @click-left="router.push({ name: 'me' })" />
-  <van-empty v-if="unavailable" description="資料庫還沒有套用輪值功能" />
-  <van-empty v-else-if="!loading && !spots.length" description="成為任一個餵食點的照顧者，就可以排班與代班">
+  <EmptyState v-if="unavailable" icon="🛠️" tone="amber" description="資料庫還沒有套用輪值功能" />
+  <ListSkeleton v-else-if="loading && !spots.length" :rows="3" />
+  <EmptyState v-else-if="!spots.length" icon="📅" title="還沒有可以排班的點" description="成為任一個餵食點的照顧者，就可以排班與代班。">
     <van-button round type="primary" size="small" @click="router.push('/')">回地圖找餵食點</van-button>
-  </van-empty>
-  <template v-else-if="!loading">
+  </EmptyState>
+  <template v-else>
     <div class="bar"><van-button block round type="primary" icon="plus" @click="openNew">登記輪值</van-button></div>
 
     <template v-if="claimable.length">

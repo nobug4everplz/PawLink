@@ -4,6 +4,9 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast, showConfirmDialog } from 'vant'
 import { getAdoptions, confirmAdoption, cancelAdoption, submitAdoptionFollowup, ADOPTION_STATUS, ADOPTION_QUESTIONS } from '../lib/api'
+import EmptyState from '../components/EmptyState.vue'
+import ListSkeleton from '../components/ListSkeleton.vue'
+import { ok } from '../lib/feedback'
 
 const router = useRouter()
 const rows = ref([]), loading = ref(true), unavailable = ref(false)
@@ -21,7 +24,7 @@ const day = (d) => { const [, m, dd] = d.split('-'); return `${+m}/${+dd}` }
 
 async function confirm(r) {
   try { await showConfirmDialog({ title: '確認領養', message: `確認「${r.adopter_name}」領養了「${r.animal_name}」？確認後你會成為陪伴者，看得到之後的關懷問卷。` }) } catch { return }
-  try { await confirmAdoption(r.adoption_id); showToast('已確認'); await load() } catch (e) { showToast(e.message) }
+  try { await confirmAdoption(r.adoption_id); ok('已確認'); await load() } catch (e) { showToast(e.message) }
 }
 async function cancel(r) {
   const title = r.status === 'pending' ? (r.my_role === 'adopter' ? '撤回登記' : '退回登記') : '登記退養'
@@ -42,7 +45,7 @@ async function send() {
   try {
     const issue = await submitAdoptionFollowup(form.value.id, ans.value, note.value.trim())
     form.value = null
-    showToast(issue ? '已送出，陪伴者會看到你的狀況' : '已送出，謝謝你好好照顧牠')
+    ok(issue ? '已送出，陪伴者會看到你的狀況' : '已送出，謝謝你好好照顧牠')
     await load()
   } catch (e) { showToast(e.message) } finally { sending.value = false }
 }
@@ -55,11 +58,10 @@ const fuLabel = (r, f) => {
 
 <template>
   <van-nav-bar title="領養陪伴" left-arrow @click-left="router.push({ name: 'me' })" />
-  <van-empty v-if="unavailable" description="資料庫還沒有套用領養陪伴功能" />
-  <van-empty v-else-if="!loading && !rows.length" description="目前沒有跟你有關的領養紀錄">
-    <p class="how">領養了平台上的動物嗎？到牠的身分檔按「我領養了牠」，之後第 7、30、90 天會請你回報近況。</p>
-  </van-empty>
-  <template v-else-if="!loading">
+  <EmptyState v-if="unavailable" icon="🛠️" tone="amber" description="資料庫還沒有套用領養陪伴功能" />
+  <ListSkeleton v-else-if="loading" :rows="3" />
+  <EmptyState v-else-if="!rows.length" icon="🏡" title="還沒有領養紀錄" description="領養了平台上的動物嗎？到牠的身分檔按「我領養了牠」，之後第 7、30、90 天會請你回報近況。" />
+  <template v-else>
     <p class="tip"><template v-if="due">你有 {{ due }} 份關懷問卷到期了。</template>領養後第 7、30、90 天各有一份問卷，回答有狀況時陪伴者會看到。</p>
     <div v-for="r in rows" :key="r.adoption_id" class="card">
       <div class="head" @click="router.push({ name: 'animal', params: { id: r.animal_id } })">

@@ -3,6 +3,7 @@
 // 能不能做都由資料庫的 RPC 決定
 import { ref, computed } from 'vue'
 import { showToast, showConfirmDialog } from 'vant'
+import { ok } from '../lib/feedback'
 import { TNR_STEP, claimTnrTask, unclaimTnrTask, completeTnrTask, cancelTnrCase } from '../lib/api'
 
 const props = defineProps({ tasks: { type: Array, required: true } })
@@ -13,7 +14,7 @@ const CASE = { open: ['進行中', 'primary'], done: ['已完成', 'success'], c
 
 async function run(fn, okMsg) {
   busy.value = true
-  try { await fn(); showToast(okMsg) } catch (e) { showToast(e.message) } finally { busy.value = false; emit('changed') }
+  try { await fn(); ok(okMsg) } catch (e) { showToast(e.message) } finally { busy.value = false; emit('changed') }
 }
 const claim = (t) => run(() => claimTnrTask(t.task_id), `已認領「${TNR_STEP[t.step]}」`)
 const giveUp = (t) => run(() => unclaimTnrTask(t.task_id), '已放棄，任務回到待認領')

@@ -6,6 +6,7 @@ import { auth, isAdmin } from '../lib/auth'
 import { getAnimal, updateTnrStage, canEditAnimal, uploadAnimalPhoto, photoUrl, reportSighting, getAnimalSightings, SIGHTING_CONDITION, getTnrTasks, openTnrCase, getAdoptions, registerAdoption, ADOPTION_STATUS } from '../lib/api'
 import TnrSteps from '../components/TnrSteps.vue'
 import { compressImage } from '../lib/image'
+import { celebrate, ok, haptic } from '../lib/feedback'
 
 const route = useRoute(), router = useRouter()
 const a = ref(null), canEdit = ref(false), saving = ref(false)
@@ -18,7 +19,7 @@ const STATUS = { missing: ['失蹤中', 'warning'], deceased: ['已過世', 'def
 const tnr = ref(null)
 async function startRelay() {
   try { await showConfirmDialog({ title: '發起 TNR 接力', message: `把「${a.value.name}」的誘捕、送醫、術後照顧、放回分成四個任務，讓大家分別認領。` }) } catch { return }
-  try { await openTnrCase(a.value.id); showToast('已發起，等大家認領'); await load() } catch (e) { showToast(e.message) }
+  try { await openTnrCase(a.value.id); ok('已發起，等大家認領'); await load() } catch (e) { showToast(e.message) }
 }
 // 領養陪伴（FR-5.4）。adoption 是 undefined 表示資料庫還沒有這個功能，null 表示還沒有人登記
 const adoption = ref(undefined), showAdopt = ref(false), adoptedOn = ref(''), adoptNote = ref(''), adopting = ref(false)
@@ -30,7 +31,7 @@ async function sendAdopt() {
     await registerAdoption(a.value.id, adoptedOn.value, adoptNote.value.trim())
     showAdopt.value = false
     await load()
-    showToast(adoption.value?.status === 'active' ? '已登記，第 7、30、90 天會請你回報近況' : '已登記，等照顧者確認')
+    ok(adoption.value?.status === 'active' ? '已登記，第 7、30、90 天會請你回報近況' : '已登記，等照顧者確認')
   } catch (e) { showToast(e.message) } finally { adopting.value = false }
 }
 // 哨兵（FR-4.2）：回報目擊。sightings 是 null 表示資料庫還沒有這個功能，整區不顯示
@@ -45,7 +46,7 @@ async function sendSighting() {
   try {
     const r = await reportSighting(a.value.id, cond.value, note.value.trim())
     showSight.value = false; cond.value = 'normal'; note.value = ''
-    showToast(r?.alert_id ? '已回報，並通知照顧者留意牠的健康' : r?.missing_resolved ? '已回報，失蹤提醒已解除' : '已回報，謝謝你')
+    ok(r?.alert_id ? '已回報，並通知照顧者留意牠的健康' : r?.missing_resolved ? '已回報，失蹤提醒已解除' : '已回報，謝謝你')
     await load()
   } catch (e) { showToast(e.message) } finally { sending.value = false }
 }
@@ -67,20 +68,29 @@ async function setStage(stage) {
   if (!canEdit.value || saving.value || stage === a.value.tnr_stage) return
   try { await showConfirmDialog({ title: '更新結紮進度', message: `把「${a.value.name}」的進度改為「${STAGES[stage - 1]}」？` }) } catch { return }
   saving.value = true
+  const wasSterilized = a.value.is_sterilized
   try {
     await updateTnrStage(a.value.id, stage)
     await load()
-    showToast(a.value.is_sterilized ? '已更新，標記為已結紮' : '已更新進度')
-  } catch (e) { showToast('無法更新：' + e.message) } finally { saving.value = false }
+    if (a.value.is_sterilized && !wasSterilized) celebrate({ icon: 'check', title: `「${a.value.name}」已結紮`, sub: '謝謝你，牠不會再有流浪的下一代了' })
+    else ok(`已更新為「${STAGES[stage - 1]}」`)
+  } catch (e) { haptic('warning'); showToast('無法更新：' + e.message) } finally { saving.value = false }
 }
 async function addPhoto(it) {
-  try { await uploadAnimalPhoto(a.value.id, await compressImage(it.file)); await load() } catch (e) { showToast(e.message) }
+  try { await uploadAnimalPhoto(a.value.id, await compressImage(it.file)); await load(); ok('已新增照片') } catch (e) { showToast(e.message) }
 }
 </script>
 
 <template>
   <van-nav-bar title="動物身分檔" left-arrow @click-left="router.back()" />
-  <div v-if="a" class="wrap">
+  <div v-if="!a" class="wrap" aria-busy="true" aria-label="載入中">
+    <i class="pl-shimmer sk-photo" />
+    <i class="pl-shimmer sk-name" />
+    <i class="pl-shimmer sk-tag" />
+    <i class="pl-shimmer sk-card" />
+    <i class="pl-shimmer sk-list" />
+  </div>
+  <div v-else class="wrap">
     <van-swipe v-if="a.animal_photos.length" class="photos" :autoplay="0">
       <van-swipe-item v-for="p in a.animal_photos" :key="p.id"><img :src="photoUrl(p.storage_path)" :alt="`${a.name} 的照片`" /></van-swipe-item>
     </van-swipe>
@@ -95,9 +105,9 @@ async function addPhoto(it) {
     </div>
     <!-- 已結紮標記：一眼看得出結紮了沒，可編輯的人能直接推到下一階段 -->
     <div class="ster-card" :class="a.is_sterilized ? 'ok' : 'no'" data-test="ster-card">
-      <span class="big" aria-hidden="true"><van-icon :name="a.is_sterilized ? 'success' : 'clock-o'" /></span>
+      <span :key="a.is_sterilized" class="big pl-pop" aria-hidden="true"><van-icon :name="a.is_sterilized ? 'success' : 'clock-o'" /></span>
       <div class="txt">
-        <b>{{ a.is_sterilized ? '已結紮' : '尚未結紮' }}</b>
+        <b :key="a.is_sterilized" class="pl-pop">{{ a.is_sterilized ? '已結紮' : '尚未結紮' }}</b>
         <span>目前階段：{{ STAGES[a.tnr_stage - 1] }}（{{ a.tnr_stage }}/5）</span>
       </div>
       <van-button v-if="canEdit && a.tnr_stage < 5" size="small" round type="primary" :loading="saving" data-test="next-stage" @click="setStage(a.tnr_stage + 1)">標記「{{ STAGES[a.tnr_stage] }}」</van-button>
@@ -188,7 +198,12 @@ async function addPhoto(it) {
 .head h2 { margin: 0 0 8px; font-size: 26px; line-height: 1.2; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 
-.ster-card { display: flex; align-items: center; gap: 12px; margin: 14px 16px 16px; padding: 14px; border-radius: 18px; }
+.ster-card { display: flex; align-items: center; gap: 12px; margin: 14px 16px 16px; padding: 14px; border-radius: 18px; transition: background-color .45s var(--pl-ease), color .45s, box-shadow .45s; }
+.sk-photo { margin: 4px 16px 0; height: 132px; border-radius: 20px; }
+.sk-name { margin: 18px 20px 0; height: 28px; width: 34%; border-radius: 9px; }
+.sk-tag { margin: 10px 20px 0; height: 22px; width: 22%; border-radius: 8px; }
+.sk-card { margin: 16px 16px 0; height: 72px; border-radius: 18px; }
+.sk-list { margin: 16px 16px 0; height: 110px; border-radius: 16px; }
 .ster-card.ok { background: var(--pl-green); color: #fff; box-shadow: 0 4px 14px rgba(31, 132, 89, .3); }
 .ster-card.no { background: var(--pl-amber-soft); color: var(--pl-amber-ink); }
 .ster-card .big { flex: none; width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; background: rgba(255, 255, 255, .22); }
@@ -203,10 +218,12 @@ async function addPhoto(it) {
 .stages { margin-top: 10px; }
 .stages :deep(.van-cell) { align-items: center; }
 .stages :deep(.van-cell__value) { flex: none; }
-.dot { flex: none; width: 26px; height: 26px; margin-right: 12px; border-radius: 50%; background: #eceae2; color: var(--pl-muted); font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.dot { flex: none; width: 26px; height: 26px; margin-right: 12px; border-radius: 50%; background: #eceae2; color: var(--pl-muted); font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; transition: background-color .35s, color .35s, box-shadow .35s; }
 .done .dot { background: var(--pl-green-soft); color: var(--pl-green-dark); }
 .now .dot { background: var(--pl-green); color: #fff; box-shadow: 0 0 0 4px var(--pl-green-soft); }
 .now { background: #f4faf6; }
+.now .dot { animation: pl-pop .45s var(--pl-spring); }
+.stages :deep(.van-cell) { transition: background-color .3s; }
 .now :deep(.van-cell__title) { font-weight: 700; color: var(--pl-green-dark); }
 .cur { background: var(--pl-green); color: #fff; font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 10px; }
 .set { color: var(--pl-green); font-size: 13px; font-weight: 600; }

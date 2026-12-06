@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { showToast, showConfirmDialog } from 'vant'
 import { auth } from '../lib/auth'
 import { isNetworkError } from '../lib/offlineQueue'
+import { celebrate, ok, haptic } from '../lib/feedback'
 import { getSpotSummary, listSpotAnimals, checkRecentFeeding, recordFeeding, getPendingCleanups, reportCleanup, joinSpot, photoUrl, checkSpotAlert } from '../lib/api'
 
 const props = defineProps({ spotId: String, refreshKey: Number })
@@ -50,16 +51,16 @@ async function submitFeed() {
   try {
     const r = await recordFeeding(props.spotId, food.value, note.value)
     showFeed.value = false; note.value = ''
-    showToast(r.queued ? { message: '目前沒有網路，已先存在手機，恢復連線後會自動補傳', duration: 3500 } : '已記錄餵食，30 分鐘後別忘了回報清理')
-    if (r.queued) return
+    if (r.queued) return celebrate({ icon: 'paw', tone: 'amber', title: '已先存在手機', sub: '目前沒有網路，恢復連線後會自動補傳', duration: 2600 })
+    celebrate({ icon: 'paw', title: '已記錄餵食', sub: '地圖上的腳印變綠了，30 分鐘後記得回報清理' })
     await load(); emit('changed')
-  } catch (e) { showToast(e.message) } finally { busy.value = false }
+  } catch (e) { haptic('warning'); showToast(e.message) } finally { busy.value = false }
 }
 async function cleanup(p) {
-  try { await reportCleanup(p.log_id); showToast('已回報清理'); await load(); emit('changed') } catch (e) { showToast(e.message) }
+  try { await reportCleanup(p.log_id); ok('已回報清理，謝謝你'); await load(); emit('changed') } catch (e) { showToast(e.message) }
 }
 async function join() {
-  try { await joinSpot(props.spotId, auth.user.id); showToast('已加入照顧者'); await load() } catch (e) { showToast(e.message) }
+  try { await joinSpot(props.spotId, auth.user.id); ok('已加入照顧者'); await load() } catch (e) { showToast(e.message) }
 }
 /** 上次餵食距今多久；沒有紀錄回 null */
 function fedAgo(t) {
@@ -77,7 +78,13 @@ const cover = (a) => {
 </script>
 
 <template>
-  <div v-if="s" class="info">
+  <div v-if="!s" class="info" aria-busy="true" aria-label="載入中">
+    <i class="grip" aria-hidden="true" />
+    <i class="pl-shimmer sk-title" />
+    <div class="stats"><i v-for="n in 3" :key="n" class="pl-shimmer sk-stat" /></div>
+    <i class="pl-shimmer sk-btn" />
+  </div>
+  <div v-else class="info">
     <i class="grip" aria-hidden="true" />
     <h3>{{ s.name }}</h3>
     <div v-if="alert && alert.level !== 'none'" class="cz" :class="alert.level" @click="router.push({ name: 'conservation' })">
@@ -90,12 +97,12 @@ const cover = (a) => {
     <div class="stats">
       <div class="stat feed" :class="s.footprint" data-test="stat-feed">
         <span class="k"><i class="dot" />餵食狀態</span>
-        <b>{{ FOOT[s.footprint] || '尚無紀錄' }}</b>
+        <b :key="s.footprint" class="pl-pop">{{ FOOT[s.footprint] || '尚無紀錄' }}</b>
         <small>{{ fedAgo(s.last_fed_at) ? `上次 ${fedAgo(s.last_fed_at)}` : '還沒有餵食紀錄' }}</small>
       </div>
       <div class="stat ster" :class="{ all: s.animal_count && s.sterilized_count >= s.animal_count }" data-test="stat-ster">
         <span class="k">✂ 已結紮</span>
-        <b v-if="s.animal_count">{{ s.sterilized_count ?? 0 }}<em> / {{ s.animal_count }} 隻</em></b>
+        <b v-if="s.animal_count" :key="s.sterilized_count" class="pl-pop">{{ s.sterilized_count ?? 0 }}<em> / {{ s.animal_count }} 隻</em></b>
         <b v-else class="none">尚未登記</b>
         <span class="meter"><i :style="{ width: (s.animal_count ? Math.round((s.sterilized_count / s.animal_count) * 100) : 0) + '%' }" /></span>
       </div>
@@ -108,11 +115,11 @@ const cover = (a) => {
     <p v-if="s.offline" class="hint">目前離線，顯示的是上次載入的資料。仍然可以記錄餵食，恢復連線後會自動補傳。</p>
     <p v-if="s.is_fuzzed" class="hint">訪客僅顯示大約位置，登入後可看精確位置</p>
 
-    <div v-for="p in pending" :key="p.log_id" class="todo">
+    <TransitionGroup name="pl-list"><div v-for="p in pending" :key="p.log_id" class="todo">
       <van-icon name="brush-o" />
       <span>你的餵食還沒回報清理</span>
       <van-button size="small" round type="primary" @click="cleanup(p)">已清理</van-button>
-    </div>
+    </div></TransitionGroup>
 
     <van-button class="feed-btn" type="primary" round block data-test="feed" @click="startFeed">
       <svg class="paw" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="5" cy="10.5" rx="2.3" ry="3"/><ellipse cx="9.6" cy="5.6" rx="2.3" ry="3.1"/><ellipse cx="14.4" cy="5.6" rx="2.3" ry="3.1"/><ellipse cx="19" cy="10.5" rx="2.3" ry="3"/><path d="M12 11.2c-3.2 0-6 3.3-6 6 0 1.9 1.5 2.8 3.1 2.8 1.2 0 1.9-.6 2.9-.6s1.7.6 2.9.6c1.6 0 3.1-.9 3.1-2.8 0-2.7-2.8-6-6-6z"/></svg>{{ auth.user ? '我餵了，記錄餵食' : '登入後記錄餵食' }}
@@ -127,7 +134,7 @@ const cover = (a) => {
 
     <template v-if="animals.length">
       <h4>這裡的動物</h4>
-      <div class="animals">
+      <div class="animals pl-stagger">
         <button v-for="a in animals" :key="a.id" type="button" class="animal" :class="{ done: a.is_sterilized }" @click="router.push({ name: 'animal', params: { id: a.id } })">
           <span class="pic">
             <van-image round width="60" height="60" fit="cover" :src="cover(a)">
@@ -145,7 +152,7 @@ const cover = (a) => {
     <van-action-sheet v-model:show="showFeed" title="這次餵了什麼？" teleport="body">
       <div class="feed-sheet">
         <div class="foods" role="radiogroup" aria-label="食物種類">
-          <button v-for="f in FOOD" :key="f.value" type="button" role="radio" :aria-checked="food === f.value" class="food" :class="{ on: food === f.value }" @click="food = f.value">
+          <button v-for="f in FOOD" :key="f.value" type="button" role="radio" :aria-checked="food === f.value" class="food" :class="{ on: food === f.value }" @click="food = f.value; haptic('light')">
             <span>{{ f.icon }}</span>{{ f.text }}
           </button>
         </div>
@@ -186,7 +193,14 @@ const cover = (a) => {
 .stat.ster b.none { color: var(--pl-sub); font-size: 16px; }
 .stat.ster.all { background: var(--pl-green-soft); }
 .meter { display: block; height: 6px; border-radius: 3px; background: #dedbd0; overflow: hidden; margin-top: 5px; }
-.meter i { display: block; height: 100%; border-radius: 3px; background: var(--pl-green); transition: width .3s; }
+.meter i { display: block; height: 100%; border-radius: 3px; background: var(--pl-green); transition: width .6s var(--pl-ease); animation: pl-meter .8s var(--pl-ease) .15s both; }
+@keyframes pl-meter { from { width: 0; } }
+.stat { transition: background-color .4s; }
+.sk-title { height: 22px; width: 62%; border-radius: 8px; margin: 2px 0 14px; }
+.sk-stat { height: 76px; border-radius: 14px; }
+.sk-btn { height: 52px; border-radius: 26px; margin-top: 12px; }
+.pl-list-enter-active, .pl-list-leave-active { transition: opacity .25s, transform .3s var(--pl-ease); }
+.pl-list-enter-from, .pl-list-leave-to { opacity: 0; transform: translateX(24px); }
 
 .todo { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 8px 8px 12px; border-radius: 14px; background: var(--pl-amber-soft); color: var(--pl-amber-ink); font-size: 14px; font-weight: 600; }
 .todo span { flex: 1; }
@@ -217,5 +231,12 @@ h4 { margin: 18px 0 8px; font-size: 14px; color: var(--pl-sub); }
 .food { border: 2px solid var(--pl-line); background: #fff; border-radius: 14px; padding: 12px 0 10px; font: inherit; font-size: 14px; font-weight: 600; color: var(--pl-ink); display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; }
 .food span { font-size: 26px; line-height: 1.1; }
 .food.on { border-color: var(--pl-green); background: var(--pl-green-soft); color: var(--pl-green-dark); }
+.food.on span { animation: pl-food .45s var(--pl-spring); }
+@keyframes pl-food { 0% { transform: scale(.6) rotate(-12deg); } 60% { transform: scale(1.15) rotate(6deg); } 100% { transform: none; } }
+.feed-btn .paw { transition: transform .25s var(--pl-spring); }
+.feed-btn:active .paw { transform: rotate(-14deg) scale(1.12); }
+.animal .pic { transition: transform .22s var(--pl-spring); }
+.animal:active { transform: none !important; }
+.animal:active .pic { transform: scale(.9); }
 .note { margin-top: 12px; background: #f3f1ea; border-radius: 12px; }
 </style>

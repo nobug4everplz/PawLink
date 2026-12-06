@@ -4,6 +4,9 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { getReportInbox, handleReport, REPORT_CATEGORY, REPORT_STATUS, getAnimalAlerts, resolveAnimalAlert, SIGHTING_CONDITION } from '../lib/api'
+import EmptyState from '../components/EmptyState.vue'
+import ListSkeleton from '../components/ListSkeleton.vue'
+import { ok } from '../lib/feedback'
 
 const route = useRoute(), router = useRouter()
 const tab = ref(route.query.tab === 'alerts' ? 'alerts' : 'reports')
@@ -25,7 +28,7 @@ async function save(status) {
   try {
     await handleReport(cur.value.id, status, response.value.trim())
     show.value = false
-    showToast(status === 'resolved' ? '已標記為已處理' : '已標記為處理中')
+    ok(status === 'resolved' ? '已標記為已處理' : '已標記為處理中')
     await load()
   } catch (e) { showToast(e.message) } finally { busy.value = false }
 }
@@ -45,7 +48,7 @@ async function resolveAlert(markMissing) {
   try {
     await resolveAnimalAlert(curAlert.value.id, alertNote.value.trim(), markMissing)
     showAlert.value = false
-    showToast(markMissing ? '已結案，並把牠標記為失蹤' : '已標記為已處理')
+    ok(markMissing ? '已結案，並把牠標記為失蹤' : '已標記為已處理')
     await load()
   } catch (e) { showToast(e.message) } finally { busy.value = false }
 }
@@ -56,7 +59,8 @@ const when = (t) => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day:
   <van-nav-bar title="通知" />
   <van-tabs v-model:active="tab" sticky>
     <van-tab title="居民通報" name="reports" :badge="pending.filter((r) => r.status === 'open').length || ''">
-    <van-empty v-if="!loading && !list.length" description="你照顧的餵食點目前沒有收到通報" />
+    <ListSkeleton v-if="loading && !list.length" />
+    <EmptyState v-else-if="!list.length" icon="📭" title="目前沒有通報" description="你照顧的餵食點收到居民通報時，會出現在這裡。" />
   <template v-for="group in [{ title: '待處理', items: pending }, { title: '已處理', items: resolved }]" :key="group.title">
     <template v-if="group.items.length">
       <h4 class="sec">{{ group.title }}（{{ group.items.length }}）</h4>
@@ -74,7 +78,8 @@ const when = (t) => new Date(t).toLocaleString('zh-TW', { month: 'numeric', day:
   <p v-if="list.length" class="tip">通報是匿名的，內容只有該餵食點的照顧者與管理員看得到。你的回覆會公開顯示在餵食點的進度頁。</p>
     </van-tab>
     <van-tab title="動物提醒" name="alerts" :badge="openAlerts.length || ''">
-      <van-empty v-if="!loading && !alerts.length" description="你照顧的動物目前沒有提醒" />
+      <ListSkeleton v-if="loading && !alerts.length" />
+      <EmptyState v-else-if="!alerts.length" icon="🐈" title="大家都平安" description="你照顧的動物目前沒有失蹤或健康提醒。" />
       <template v-for="group in [{ title: '待處理', items: openAlerts }, { title: '已處理', items: doneAlerts }]" :key="group.title">
         <template v-if="group.items.length">
           <h4 class="sec">{{ group.title }}（{{ group.items.length }}）</h4>

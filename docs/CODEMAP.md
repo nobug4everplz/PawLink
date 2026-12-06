@@ -34,7 +34,8 @@ src/
   style.css          設計變數 --pl-*（綠=剛餵/已結紮、琥珀=一陣子前/進行中、紅=久未餵/警示）與 Vant 覆寫
   router/index.js    所有路由；meta.auth 要登入、meta.admin 要管理員、meta.tab 對應底部分頁
   views/             頁面（見第 3 節）
-  components/        AppTabbar、SpotPanel、ConservationAlert、TnrSteps、TurnstileWidget、footprintIcon.js
+  components/        AppTabbar、SpotPanel、ConservationAlert、TnrSteps、TurnstileWidget、footprintIcon.js、
+                     CelebrateLayer（成功慶祝畫面）、ListSkeleton（清單骨架）、EmptyState（空狀態）
   lib/
     supabase.js      建立 client（沒設定就是 null）
     api.js           幾乎所有資料存取都在這裡（RPC 與直接查表），也放各種狀態常數與中文標籤
@@ -44,6 +45,8 @@ src/
     badges.js        底部分頁列與「我的」頁共用的待辦數字
     leaflet.js       設 window.L、baseLayer()（OSM 圖磚、CORS、失敗重試兩次）、loadCluster()、loadGeoman()
     update.js        SW 註冊與新版接手、分頁程式載入失敗時重整（isChunkError / reloadForUpdate）
+    feedback.js      互動回饋：haptic() 震動（Android vibrate／iPhone 用 switch 開關技巧）、按鈕漣漪、
+                     celebrate() 重要動作的慶祝畫面、ok() 打勾成功提示（見第 8 節）
     image.js         照片壓縮（最長邊 1280、webp、去 EXIF/GPS）
     conservationContent.js  宣導頁的物種、文案、外部連結（組員可直接改）
     mockSpots.js     沒接 Supabase 時的假資料
@@ -189,4 +192,5 @@ select to_regclass('public.adoptions') is not null,
 - **時間**：資料庫是 UTC，所有「今天」用台灣時間（`private.today_tw()`）；前端選日期也用台灣時間。
 - **頻率限制以 IP 計**：同一個 Wi-Fi 共用額度，測通報用 4G。
 - **測試資料**：組員測試資料命名「測試-名字-」開頭，Demo 前統一清掉（含 QA 帳號資料）。
+- **互動回饋與動畫（2026-12）**：按壓縮放、漣漪、換頁方向（`router/index.js` 的 `nav`）、骨架、慶祝畫面都在 `style.css` 最後一段與 `lib/feedback.js`。新的成功動作用 `ok('…')`，最重要的動作（已餵食、已結紮）用 `celebrate()`；載入中用 `<ListSkeleton>`、沒資料用 `<EmptyState>`，不要再用 `van-empty`。動畫一律要在 `prefers-reduced-motion` 下關掉位移（全域規則已處理）。`App.vue` 用 `route.path` 當 key 包住每一頁，同一路徑只改 query 不會重建頁面，改 params 會重建。
 - **data-test 選擇器**：feed、feed-submit、stat-feed、stat-ster、ster-card、next-stage、tab-*、logout、me-login。

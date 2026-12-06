@@ -4,6 +4,8 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { getSpotSummary, listSpotAnimals, getSpotPublicReports, REPORT_CATEGORY, REPORT_STATUS } from '../lib/api'
+import EmptyState from '../components/EmptyState.vue'
+import ListSkeleton from '../components/ListSkeleton.vue'
 
 const route = useRoute(), router = useRouter()
 const id = route.params.id
@@ -27,7 +29,8 @@ const back = () => (window.history.length > 1 ? router.back() : router.replace('
 
 <template>
   <van-nav-bar title="餵食點公開進度" left-arrow @click-left="back" />
-  <van-empty v-if="missing" description="找不到這個餵食點，可能已經停用" />
+  <EmptyState v-if="missing" icon="🔍" tone="amber" title="找不到這個餵食點" description="可能已經停用。" />
+  <ListSkeleton v-else-if="!s" :rows="3" />
   <div v-else-if="s" class="wrap">
     <h2>{{ s.name }}</h2>
     <p class="foot"><i :style="{ background: FOOT[s.footprint]?.[1] }" />{{ FOOT[s.footprint]?.[0] }}</p>
