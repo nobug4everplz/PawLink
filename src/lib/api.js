@@ -120,9 +120,18 @@ export function subscribeFeeding(onChange) {
 // 讀取類的呼叫失敗時（例如資料庫還沒套用階段 2 的 migration）一律當成「沒有熱區」，不影響原有流程
 
 /** 使用中的保育熱區（含 200 公尺緩衝帶 GeoJSON） */
+const ZONES_KEY = 'pawlink:zones'
+/** 上次載入的保育熱區（公開資料，留在手機讓地圖一打開就畫得出來；載入失敗回 null） */
+export function cachedZones() {
+  try { return JSON.parse(localStorage.getItem(ZONES_KEY)) } catch { return null }
+}
 export async function getZones() {
   if (!supabase) return []
-  try { return await rpc('get_conservation_zones') } catch (e) { console.warn('保育熱區載入失敗', e); return [] }
+  try {
+    const zones = await rpc('get_conservation_zones')
+    try { localStorage.setItem(ZONES_KEY, JSON.stringify(zones)) } catch { /* 空間不足就不存 */ }
+    return zones
+  } catch (e) { console.warn('保育熱區載入失敗', e); return cachedZones() || [] }
 }
 /** 座標的警示：{ level: 'red' | 'yellow' | 'none', zone_name, species, distance_m, is_demo }，查不到回 null */
 export async function checkAlert(lat, lng) {

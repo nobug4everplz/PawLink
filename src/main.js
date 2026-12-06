@@ -1,7 +1,10 @@
 import { createApp } from 'vue'
 import App from './App.vue'
 import router from './router'
-import 'vant/lib/index.css'
+// Vant 元件的樣式由 unplugin-vue-components 按需載入；不經元件、直接呼叫的 Toast 與 Dialog 要自己帶樣式。
+// 以前整包載入 vant/lib/index.css（228 KB），開 App 時要先下載完才畫得出畫面
+import 'vant/es/toast/style'
+import 'vant/es/dialog/style'
 import 'leaflet/dist/leaflet.css'
 import 'leaflet.markercluster/dist/MarkerCluster.css'
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css'
@@ -14,6 +17,9 @@ Locale.use('zh-TW', zhTW) // Vant 預設是簡體中文
 import { initOfflineQueue } from './lib/offlineQueue'
 import { initUpdates, isChunkError } from './lib/update'
 import { initFeedback } from './lib/feedback'
+
+// 開在地圖頁時，地圖頁的程式和登入狀態檢查同時下載，不用等路由守衛跑完才開始
+if (location.pathname === '/') import('./views/MapView.vue').catch(() => {})
 
 const app = createApp(App)
 // 避免任何錯誤造成整頁白畫面：顯示訊息並留在原頁

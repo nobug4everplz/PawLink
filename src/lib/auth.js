@@ -11,11 +11,20 @@ async function loadProfile(user) {
   auth.profile = data
 }
 
+let profileReady = Promise.resolve()
+/** 等個人資料（角色）載好；只有要判斷管理員的地方需要等 */
+export const waitProfile = () => profileReady
+
+/**
+ * 只等 Session（存在手機上，通常不用連網）就放行換頁；個人資料在背景載入，
+ * 不讓每次開 App 都多等一趟資料庫來回才開始載地圖。
+ */
 export async function initAuth() {
   if (!supabase) { auth.ready = true; return }
   const { data } = await supabase.auth.getSession()
-  await loadProfile(data.session?.user ?? null)
-  supabase.auth.onAuthStateChange((_e, session) => { loadProfile(session?.user ?? null) })
+  auth.user = data.session?.user ?? null
+  profileReady = loadProfile(auth.user)
+  supabase.auth.onAuthStateChange((_e, session) => { profileReady = loadProfile(session?.user ?? null) })
   auth.ready = true
 }
 
@@ -52,6 +61,6 @@ export async function signUp(email, password, displayName) {
 }
 export async function signOut() {
   // 登入者拿到的是精確位置，登出後不留在這支手機上
-  try { localStorage.removeItem('pawlink:spots') } catch { /* ignore */ }
+  try { localStorage.removeItem('pawlink:spots'); localStorage.removeItem('pawlink:view') } catch { /* ignore */ }
   await supabase.auth.signOut()
 }
