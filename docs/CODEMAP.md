@@ -40,7 +40,7 @@ src/
     supabase.js      建立 client（沒設定就是 null）
     api.js           幾乎所有資料存取都在這裡（RPC 與直接查表），也放各種狀態常數與中文標籤
     auth.js          auth 狀態（user、profile）、isAdmin()、登入註冊登出
-    spots.js         get_map_spots + localStorage 快取（離線顯示上次載入的點，最多 600 個，登出清掉）
+    spots.js         get_map_spots + localStorage 快取（地圖一打開先畫、離線顯示上次載入的點，最多 600 個，登出清掉）
     offlineQueue.js  離線餵食紀錄（IndexedDB、建立時產生 UUID、恢復連線自動補傳、永久性錯誤才丟）
     badges.js        底部分頁列與「我的」頁共用的待辦數字
     leaflet.js       設 window.L、baseLayer()（OSM 圖磚、CORS、失敗重試兩次）、loadCluster()、loadGeoman()
@@ -193,4 +193,5 @@ select to_regclass('public.adoptions') is not null,
 - **頻率限制以 IP 計**：同一個 Wi-Fi 共用額度，測通報用 4G。
 - **測試資料**：組員測試資料命名「測試-名字-」開頭，Demo 前統一清掉（含 QA 帳號資料）。
 - **互動回饋與動畫（2026-12）**：按壓縮放、漣漪、換頁方向（`router/index.js` 的 `nav`）、骨架、慶祝畫面都在 `style.css` 最後一段與 `lib/feedback.js`。新的成功動作用 `ok('…')`，最重要的動作（已餵食、已結紮）用 `celebrate()`；載入中用 `<ListSkeleton>`、沒資料用 `<EmptyState>`，不要再用 `van-empty`。動畫一律要在 `prefers-reduced-motion` 下關掉位移（全域規則已處理）。`App.vue` 用 `route.path` 當 key 包住每一頁，同一路徑只改 query 不會重建頁面，改 params 會重建。
+- **地圖載入速度（2026-12）**：開地圖頁時不要再加會「等完才開始」的步驟。目前的做法：`index.html` 由 `vite.config.js` 的外掛加上 Supabase／OSM 的 `preconnect` 與地圖頁程式的 `modulepreload`；`main.js` 在 `/` 先 import 地圖頁；路由守衛只等 Session，個人資料在背景載（管理員頁才 `waitProfile()`）；地圖頁建好地圖就同時查點、載熱區、下載叢集外掛，先畫快取（`pawlink:spots`、`pawlink:zones`），並記住上次位置（`pawlink:view`，登出清掉）。Vant 不整包載樣式，只有 Toast、Dialog 這種直接呼叫的要在 `main.js` 自己 import 樣式；新增其他函式呼叫型元件（如 `showImagePreview`）時記得補。CARTO 等免費底圖現在要 API key，維持 OSM。
 - **data-test 選擇器**：feed、feed-submit、stat-feed、stat-ster、ster-card、next-stage、tab-*、logout、me-login。

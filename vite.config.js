@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import Components from 'unplugin-vue-components/vite'
 import { VantResolver } from 'unplugin-vue-components/resolvers'
@@ -8,7 +8,47 @@ import { VitePWA } from 'vite-plugin-pwa'
 const sha = (process.env.VERCEL_GIT_COMMIT_SHA || 'dev').slice(0, 7)
 const builtAt = new Date().toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 
-export default defineConfig({
+/**
+ * 在 index.html 預先連線到 Supabase 與 OSM 圖磚伺服器：
+ * 瀏覽器一拿到網頁就先做 DNS／TLS 握手，等地圖頁程式載好要查資料、抓圖磚時不用再從頭連線（台灣實測冷連線要 1～2 秒）。
+ * 圖磚與 API 都以 CORS 請求，preconnect 要加 crossorigin 才用得到同一條連線。
+ */
+function preconnect(env) {
+  const hosts = ['https://tile.openstreetmap.org']
+  if (env.VITE_SUPABASE_URL) hosts.unshift(new URL(env.VITE_SUPABASE_URL).origin)
+  return {
+    name: 'pawlink-preconnect',
+    transformIndexHtml: () => hosts.map((href) => ({ tag: 'link', attrs: { rel: 'preconnect', href, crossorigin: '' }, injectTo: 'head-prepend' })),
+  }
+}
+
+/**
+ * 大多數人一打開就是地圖頁：讓地圖頁的程式（含 Leaflet、叢集外掛）和主程式一起開始下載，
+ * 不用等主程式跑起來、路由決定要去哪一頁才開始抓。
+ */
+function preloadMap() {
+  return {
+    name: 'pawlink-preload-map',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, { bundle }) {
+        if (!bundle) return []
+        const chunks = Object.values(bundle).filter((c) => c.type === 'chunk')
+        const entry = chunks.find((c) => c.facadeModuleId?.endsWith('/src/views/MapView.vue'))
+        const cluster = chunks.find((c) => c.facadeModuleId?.includes('leaflet.markercluster'))
+        if (!entry) return []
+        const isEntry = (f) => bundle[f]?.isEntry
+        const files = new Set([entry.fileName, ...entry.imports, cluster?.fileName].filter((f) => f && !isEntry(f) && !html.includes(`/${f}"`)))
+        const tags = [...files].map((f) => ({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: '', href: `/${f}` }, injectTo: 'head' }))
+        for (const css of entry.viteMetadata?.importedCss || []) tags.push({ tag: 'link', attrs: { rel: 'preload', as: 'style', crossorigin: '', href: `/${css}` }, injectTo: 'head' })
+        return tags
+      },
+    },
+  }
+}
+
+export default defineConfig(({ mode }) => ({
   define: { __APP_VERSION__: JSON.stringify(`${sha}（${builtAt}）`) },
   build: {
     rollupOptions: {
@@ -17,6 +57,8 @@ export default defineConfig({
     },
   },
   plugins: [
+    preconnect(loadEnv(mode, process.cwd(), 'VITE_')),
+    preloadMap(),
     vue(),
     Components({ resolvers: [VantResolver()] }),
     // PWA（NFR-2）：可加入主畫面；離線時仍能開啟 App 外殼，餵食紀錄先存在手機（見 src/lib/offlineQueue.js）
@@ -70,4 +112,4 @@ export default defineConfig({
       },
     }),
   ],
-})
+}))

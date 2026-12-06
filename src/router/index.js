@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import { showToast } from 'vant'
-import { auth, initAuth, isAdmin } from '../lib/auth'
+import { auth, initAuth, isAdmin, waitProfile } from '../lib/auth'
 import { isChunkError, reloadForUpdate } from '../lib/update'
 
 const router = createRouter({
@@ -50,6 +50,7 @@ router.beforeEach(async (to) => {
   await ready
   if (to.meta.auth && !auth.user) return { name: 'login', query: { redirect: to.fullPath } }
   // 只是介面上的擋門；真正的權限由資料庫 RLS 與 RPC 檢查
+  if (to.meta.admin) await waitProfile()
   if (to.meta.admin && !isAdmin()) { showToast('只有管理員可以進入後台'); return { name: 'map' } }
 })
 router.afterEach((to, from, failure) => {

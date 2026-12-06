@@ -4,9 +4,9 @@ import { useRoute, useRouter } from 'vue-router'
 import L, { loadCluster, baseLayer } from '../lib/leaflet'
 import { showToast } from 'vant'
 import { auth } from '../lib/auth'
-import { fetchMapSpots } from '../lib/spots'
+import { fetchMapSpots, cachedSpotsIn } from '../lib/spots'
 import { net, flushQueue, onFlushed, refreshQueueCount } from '../lib/offlineQueue'
-import { subscribeFeeding, getSpotSummary, getPendingCleanups, getZones } from '../lib/api'
+import { subscribeFeeding, getSpotSummary, getPendingCleanups, getZones, cachedZones } from '../lib/api'
 import { footprintIcon } from '../components/footprintIcon'
 import SpotPanel from '../components/SpotPanel.vue'
 import { refreshBadges } from '../lib/badges'
@@ -28,24 +28,52 @@ const tally = ref({ all: 0, hungry: 0, recent: 0, fresh: 0 }) // 目前視窗內
 const FILTERS = [['all', '全部'], ['hungry', '久未餵食'], ['recent', '一陣子前'], ['fresh', '剛餵過']]
 let spots = []
 
+// 叢集外掛在這個頁面的程式一載入就開始下載，和建立地圖、載圖磚、查餵食點同時進行
+const clusterReady = loadCluster()
+
+// 上次看的位置：再打開時回到同一處（圖磚多半已在手機快取裡）。登出時清掉（見 auth.js）
+const VIEW_KEY = 'pawlink:view'
+function savedView() {
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_KEY))
+    if (Number.isFinite(v?.lat) && Number.isFinite(v?.lng) && Number.isFinite(v?.z)) return v
+  } catch { /* ignore */ }
+  return null
+}
+function saveView() {
+  if (!map) return
+  const c = map.getCenter()
+  try { localStorage.setItem(VIEW_KEY, JSON.stringify({ lat: c.lat, lng: c.lng, z: map.getZoom() })) } catch { /* ignore */ }
+}
+
+/** 把一批餵食點畫到地圖上（依目前的篩選） */
+function drawSpots(list) {
+  spots = list
+  const n = { all: spots.length, hungry: 0, recent: 0, fresh: 0 }
+  for (const s of spots) if (s.footprint in n) n[s.footprint]++
+  tally.value = n
+  if (!cluster) return // 叢集外掛還在載入，建好後會再畫一次
+  cluster.clearLayers()
+  const markers = []
+  for (const s of spots) {
+    if (filter.value !== 'all' && s.footprint !== filter.value) continue
+    const m = L.marker([s.lat, s.lng], { icon: footprintIcon(s), title: s.name, alt: s.name })
+    m.on('click', () => select(s.id))
+    markers.push(m)
+  }
+  cluster.addLayers(markers) // 一次加入，叢集只重算一次
+}
+let gotServerSpots = false
+
 async function loadSpots() {
   if (!map) return // 已離開頁面
   const seq = ++loadSeq
   try {
     const list = await fetchMapSpots(map.getBounds())
     if (!map || seq !== loadSeq) return // 地圖又移動過，這份結果已經過時
-    spots = list
-    showingCached.value = !!spots.offline
-    cluster.clearLayers()
-    for (const s of spots) {
-      if (filter.value !== 'all' && s.footprint !== filter.value) continue
-      const m = L.marker([s.lat, s.lng], { icon: footprintIcon(s), title: s.name, alt: s.name })
-      m.on('click', () => select(s.id))
-      cluster.addLayer(m)
-    }
-    const n = { all: spots.length, hungry: 0, recent: 0, fresh: 0 }
-    for (const s of spots) if (s.footprint in n) n[s.footprint]++
-    tally.value = n
+    gotServerSpots = true
+    showingCached.value = !!list.offline
+    drawSpots(list)
   } catch (e) { showToast('載入餵食點失敗：' + e.message) }
 }
 /** 手動補傳離線紀錄 */
@@ -56,8 +84,14 @@ async function flushNow() {
 }
 /** 保育熱區：紅色為範圍、黃色虛線為 200 公尺警示帶。不攔截點擊，長按建點照常可用 */
 async function loadZones() {
+  // 先畫上次存的，再用伺服器的結果更新；熱區很少變動
+  const cached = cachedZones()
+  if (cached?.length) drawZones(cached)
   const zones = await getZones()
   if (!map) return
+  drawZones(zones, !cached?.length)
+}
+function drawZones(zones, focus = true) {
   zoneLayer.clearLayers()
   for (const z of zones) {
     L.geoJSON(z.buffer_geojson, { interactive: false, style: { color: '#d99a00', weight: 1.5, dashArray: '6 6', fillColor: '#f2b705', fillOpacity: 0.12 } }).addTo(zoneLayer)
@@ -71,8 +105,8 @@ async function loadZones() {
   zoneCount.value = zones.length
   zoneBounds = zones.length ? L.geoJSON(zones.map((x) => x.geojson)).getBounds() : null
   zoneLabels()
-  // 從宣導頁點熱區過來：縮放到該熱區
-  const z = route.query.zone && zones.find((x) => x.id === route.query.zone)
+  // 從宣導頁點熱區過來：縮放到該熱區（有快取時第一次畫就縮放，伺服器結果回來不再跳一次）
+  const z = focus && route.query.zone && zones.find((x) => x.id === route.query.zone)
   if (z) map.fitBounds(L.geoJSON(z.geojson).getBounds(), { padding: [24, 24] })
 }
 /** 縮到全臺時熱區名稱會疊在一起，縮放 10 以下先藏起來 */
@@ -85,7 +119,7 @@ async function loadPending() {
 }
 /** 通知、輪值、接力、領養的待辦數字改由底部分頁列顯示（見 lib/badges.js） */
 function loadInbox() { refreshBadges() }
-function setFilter(f) { filter.value = filter.value === f ? 'all' : f; loadSpots() }
+function setFilter(f) { filter.value = filter.value === f ? 'all' : f; drawSpots(spots) } // 篩選只是換顯示，不用重新查詢
 function onChanged() { loadSpots(); loadPending() }
 /** 點清理提醒：跳到最早一筆未清理的餵食點並開啟面板 */
 async function goPending() {
@@ -108,9 +142,8 @@ function addSpotAt(latlng) {
 function addHere() { addSpotAt(meMarker ? meMarker.getLatLng() : map.getCenter()) }
 
 onMounted(async () => {
-  await loadCluster()
-  if (!mapEl.value) return // 外掛載入期間已離開頁面
-  map = L.map(mapEl.value, { zoomControl: false }).setView([25.0174, 121.5398], 15)
+  const v = route.query.spot || route.query.zone ? null : savedView()
+  map = L.map(mapEl.value, { zoomControl: false }).setView(v ? [v.lat, v.lng] : [25.0174, 121.5398], v?.z ?? 15)
   baseLayer().addTo(map)
   // 容器大小在建立地圖後才定下來時（加入主畫面、轉向、從背景回來），要請 Leaflet 重新計算，否則會有一塊不載入圖磚
   fixSize = () => map?.invalidateSize()
@@ -118,30 +151,36 @@ onMounted(async () => {
   window.addEventListener('pageshow', fixSize); window.addEventListener('orientationchange', fixSize); document.addEventListener('visibilitychange', fixSize)
   // iPhone：在地圖頁的按鈕區用兩指縮放會把整個頁面放大而且縮不回去；地圖本身的縮放不受影響
   mapEl.value.parentElement.addEventListener('gesturestart', (e) => e.preventDefault())
-  cluster = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 50 })
-  map.addLayer(cluster)
-  zoneLayer = L.layerGroup().addTo(map)
-  loadZones()
-
   map.on('locationfound', (e) => {
     if (meMarker) meMarker.remove()
     meMarker = L.circleMarker(e.latlng, { radius: 8, color: '#fff', weight: 3, fillColor: '#2f7de1', fillOpacity: 1 }).addTo(map)
   })
   map.on('locationerror', () => showToast('無法取得定位，請確認已允許位置權限（需 HTTPS）'))
   map.on('zoomend', zoneLabels)
-  map.on('moveend', () => { clearTimeout(timer); timer = setTimeout(loadSpots, 300) })
+  map.on('moveend', () => { saveView(); clearTimeout(timer); timer = setTimeout(loadSpots, 300) })
   // 長按（右鍵 / 手機長按）選點建檔
   map.on('contextmenu', (e) => addSpotAt(e.latlng))
   // 點地圖空白處收起面板
   map.on('click', () => { showPanel.value = false })
 
+  zoneLayer = L.layerGroup().addTo(map)
+  loadZones()
   const id = route.query.spot
+  if (!id) loadSpots() // 先送出查詢，等叢集外掛的同時就在跑
+  await clusterReady
+  if (!map) return // 外掛載入期間已離開頁面
+  cluster = L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 50 })
+  map.addLayer(cluster)
+  // 查詢結果已經回來就畫它；還沒回來就先畫上次在這一帶載過的點，結果回來再換成最新的
+  if (gotServerSpots) drawSpots(spots)
+  else if (!id) drawSpots(cachedSpotsIn(map.getBounds()))
+
   if (id) {
     // 從建點頁回來：直接跳到該點（不論目前視窗是否包含它）
     getSpotSummary(id)
       .then((s) => { if (s?.lat != null) { map.setView([s.lat, s.lng], 17); select(id) } else loadSpots() })
       .catch(() => loadSpots())
-  } else loadSpots()
+  }
   // 短時間內多筆變動合併成一次重新載入，避免每一筆餵食都讓所有人各打一輪請求
   unsub = subscribeFeeding(() => {
     clearTimeout(rtTimer)

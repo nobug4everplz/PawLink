@@ -19,6 +19,8 @@ function remember(spots) {
   try { localStorage.setItem(KEY, JSON.stringify(c)) } catch { /* 空間不足就不存 */ }
 }
 export const cachedSpot = (id) => load()[id] || null
+/** 視窗內上次載入過的點：地圖一打開先畫這些，伺服器的結果回來再換掉 */
+export const cachedSpotsIn = (bounds) => Object.values(load()).filter((s) => bounds.contains([s.lat, s.lng]))
 export function clearSpotCache() { cache = {}; try { localStorage.removeItem(KEY) } catch { /* ignore */ } }
 
 /**
@@ -35,7 +37,7 @@ export async function fetchMapSpots(bounds) {
   })
   if (error) {
     if (!isNetworkError(error)) throw error
-    const list = Object.values(load()).filter((s) => bounds.contains([s.lat, s.lng]))
+    const list = cachedSpotsIn(bounds)
     list.offline = true
     return list
   }
